@@ -94,7 +94,7 @@ async function buildLinkList(
 
 		if (item instanceof TFile) {
 			result.push(
-				buildFileLinkListLine(item, yaml, indentStr),
+				buildFileLinkListLine(item, yaml, sourceFile, indentStr),
 			);
 		} else if (item instanceof TFolder) {
 			const folderLines = await buildFolderLinkListLines(
@@ -107,9 +107,43 @@ async function buildLinkList(
 	return result;
 }
 
+/**
+ * Returns the Markdown link destination for `targetPath` as seen from the note that
+ * holds the link list.
+ *
+ * Obsidian resolves a bare vault path such as `Folder/Note.md` from the vault root,
+ * but Markdown itself, and most other tools that read the vault, resolve a
+ * destination without a leading slash from the linking note's folder. A relative
+ * path means the same thing to both, so the list also works outside Obsidian.
+ */
+function markdownLinkTarget(sourceFile: TFile, targetPath: string): string {
+	const from = sourceFile.path.split('/').slice(0, -1);
+	const to = targetPath.split('/');
+	let shared = 0;
+	// Stop before the last segment of `to`: that's the file name, never a shared folder.
+	while (
+		shared < from.length &&
+		shared < to.length - 1 &&
+		from[shared] === to[shared]
+	) {
+		shared++;
+	}
+	const parts = [
+		...new Array<string>(from.length - shared).fill('..'),
+		...to.slice(shared),
+	];
+	// encodeURI leaves '#' alone, which would turn the rest of a file name into a
+	// heading fragment, and parentheses can end the destination early.
+	return encodeURI(parts.join('/'))
+		.replace(/#/g, '%23')
+		.replace(/\(/g, '%28')
+		.replace(/\)/g, '%29');
+}
+
 function buildFileLinkListLine(
 	item: TFile,
 	yaml: defaultOverviewSettings,
+	sourceFile: TFile,
 	indentStr: string,
 ): string {
 	const prefix = yaml.isInCallout ? '> ' : '';
@@ -117,7 +151,7 @@ function buildFileLinkListLine(
 	if (yaml.useWikilinks) {
 		base = `${prefix}${indentStr}- [[${item.path}|${item.basename}]]`;
 	} else {
-		base = `${prefix}${indentStr}- [${item.basename}](${encodeURI(item.path)})`;
+		base = `${prefix}${indentStr}- [${item.basename}](${markdownLinkTarget(sourceFile, item.path)})`;
 	}
 	if (yaml.hideLinkList) {
 		return (
@@ -150,8 +184,8 @@ async function buildFolderLinkListLines(
 		if (yaml.useWikilinks) {
 			line = `${prefix}${indentStr}- [[${folderNote.path}|${item.name}]]`;
 		} else {
-			line = `${prefix}${indentStr}- [${item.name}](${encodeURI(folderNote.path)})`;
-		}	
+			line = `${prefix}${indentStr}- [${item.name}](${markdownLinkTarget(sourceFile, folderNote.path)})`;
+		}
 	}
 
 	if (yaml.hideLinkList) {
