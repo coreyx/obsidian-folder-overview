@@ -224,10 +224,30 @@ export class FolderOverview {
 		this.emitter.emit(event, data);
 	}
 
-	handleVaultChange(eventType: string): void {
-		if (this.yaml.autoSync) {
-			this.emit('vault-change', eventType);
+	/**
+	 * Tells the rendered overview to update after a file event, if it can affect the overview.
+	 *
+	 * @param oldPath - The path before a rename, so a file moved out of the folder counts too.
+	 */
+	handleVaultChange(eventType: string, file: TAbstractFile, oldPath?: string): void {
+		if (!this.yaml.autoSync) return;
+		const isRelevant = this.isPathRelevant(file.path) ||
+			(oldPath !== undefined && this.isPathRelevant(oldPath));
+		if (!isRelevant) return;
+		this.emit('vault-change', eventType);
+	}
+
+	/** Whether a change at `path` can alter what this overview shows. */
+	private isPathRelevant(path: string): boolean {
+		// Without a known folder there's nothing to compare with, so don't risk missing a change.
+		if (!this.sourceFolder || this.sourceFolder.path === '/') return true;
+		// Folder notes kept in the vault root are shown as links on folders anywhere in the vault.
+		if (this.plugin instanceof FolderNotesPlugin &&
+			this.plugin.settings.storageLocation === 'vaultFolder') {
+			return true;
 		}
+		const folderPath = this.sourceFolder.path;
+		return path === folderPath || path.startsWith(`${folderPath}/`);
 	}
 
 	disconnectListeners(): void {
@@ -237,17 +257,13 @@ export class FolderOverview {
 
 	registerListeners(): void {
 		const { plugin } = this;
-		const handleRename = (): void => this.handleVaultChange('renamed');
-		const handleCreate = (): void => this.handleVaultChange('created');
-		const handleDelete = (): void => this.handleVaultChange('deleted');
-
-		plugin.app.vault.on('rename', handleRename);
-		plugin.app.vault.on('create', handleCreate);
-		plugin.app.vault.on('delete', handleDelete);
-
-		this.eventListeners.push(() => plugin.app.vault.off('rename', handleRename));
-		this.eventListeners.push(() => plugin.app.vault.off('create', handleCreate));
-		this.eventListeners.push(() => plugin.app.vault.off('delete', handleDelete));
+		const { vault } = plugin.app;
+		const eventRefs = [
+			vault.on('rename', (file, oldPath) => this.handleVaultChange('renamed', file, oldPath)),
+			vault.on('create', (file) => this.handleVaultChange('created', file)),
+			vault.on('delete', (file) => this.handleVaultChange('deleted', file)),
+		];
+		this.eventListeners.push(...eventRefs.map((ref) => (): void => vault.offref(ref)));
 	}
 
 	setSourceFolder(): void {
@@ -358,10 +374,7 @@ export class FolderOverview {
 	): void {
 		if (this.yaml.style === 'grid') {
 		} else if (this.yaml.style === 'list') {
-			renderListOverview(
-				plugin, ctx, root,
-				this.yaml, this.pathBlacklist, this,
-			);
+			renderListOverview(plugin, ctx, this.yaml, this);
 		} else if (this.yaml.style === 'explorer') {
 			const fileExplorerOverview = new FileExplorerOverview(
 				plugin, ctx, root,
@@ -681,6 +694,9 @@ class CustomMarkdownRenderChild extends MarkdownRenderChild {
 	}
 }
 
+// Shared because creating a collator is slow, and sortFiles runs once per folder on every render.
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 export function sortFiles(
 	files: TAbstractFile[],
 	yaml: defaultOverviewSettings,
@@ -694,8 +710,6 @@ export function sortFiles(
 		yaml.sortBy = defaultSettings.sortBy ?? 'name';
 		yaml.sortByAsc = defaultSettings.sortByAsc ?? false;
 	}
-
-	const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 	const FOLDER_FIRST = -1;
 	const FILE_FIRST = 1;
