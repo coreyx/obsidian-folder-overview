@@ -694,6 +694,9 @@ class CustomMarkdownRenderChild extends MarkdownRenderChild {
 	}
 }
 
+// Shared because creating a collator is slow, and sortFiles runs once per folder on every render.
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 export function sortFiles(
 	files: TAbstractFile[],
 	yaml: defaultOverviewSettings,
@@ -707,8 +710,6 @@ export function sortFiles(
 		yaml.sortBy = defaultSettings.sortBy ?? 'name';
 		yaml.sortByAsc = defaultSettings.sortByAsc ?? false;
 	}
-
-	const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 	const FOLDER_FIRST = -1;
 	const FILE_FIRST = 1;
