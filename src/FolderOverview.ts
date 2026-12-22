@@ -358,10 +358,7 @@ export class FolderOverview {
 	): void {
 		if (this.yaml.style === 'grid') {
 		} else if (this.yaml.style === 'list') {
-			renderListOverview(
-				plugin, ctx, root,
-				this.yaml, this.pathBlacklist, this,
-			);
+			renderListOverview(plugin, ctx, this.yaml, this);
 		} else if (this.yaml.style === 'explorer') {
 			const fileExplorerOverview = new FileExplorerOverview(
 				plugin, ctx, root,

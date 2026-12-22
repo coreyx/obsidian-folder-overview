@@ -8,12 +8,33 @@ import { getFolderPathFromString } from '../../../functions/utils';
 import type FolderOverviewPlugin from '../main';
 import FolderNotesPlugin from '../../../main';
 
+const RENDER_DEBOUNCE_MS = 300;
+
+/**
+ * Renders the list style of an overview and keeps it in sync with the vault.
+ *
+ * Call this once per overview. The listener is registered here, and not in `renderList`,
+ * because the listener itself calls `renderList`: registering it there would add one more
+ * listener per render, and so double the number of renders with every vault change.
+ */
 export async function renderListOverview(
 	plugin: FolderOverviewPlugin | FolderNotesPlugin,
 	ctx: MarkdownPostProcessorContext,
-	root: HTMLElement,
 	yaml: defaultOverviewSettings,
-	pathBlacklist: string[],
+	folderOverview: FolderOverview,
+): Promise<void> {
+	folderOverview.on('vault-change', debounce(
+		() => renderList(plugin, ctx, yaml, folderOverview),
+		RENDER_DEBOUNCE_MS,
+	));
+	await renderList(plugin, ctx, yaml, folderOverview);
+}
+
+/** Empties the overview's list element and fills it with the folder's current contents. */
+async function renderList(
+	plugin: FolderOverviewPlugin | FolderNotesPlugin,
+	ctx: MarkdownPostProcessorContext,
+	yaml: defaultOverviewSettings,
 	folderOverview: FolderOverview,
 ): Promise<void> {
 	const overviewList = folderOverview.listEl;
@@ -77,20 +98,9 @@ export async function renderListOverview(
 			);
 		}
 	});
-
-	// Event system for rendering list style
-	const DEBOUNCE_DELAY = 300;
-	const debouncedRenderListOverview = debounce(
-		() => renderListOverview(plugin, ctx, root, yaml, pathBlacklist, folderOverview),
-		DEBOUNCE_DELAY,
-	);
-	const handleVaultChange = (): void => {
-		debouncedRenderListOverview();
-	};
-
-	folderOverview.on('vault-change', handleVaultChange);
 }
 
+/** Delays `func` until `wait` ms have passed without another call. */
 function debounce(func: Function, wait: number) {
 	let timeout: number | undefined;
 	return (...args: unknown[]): void => {
